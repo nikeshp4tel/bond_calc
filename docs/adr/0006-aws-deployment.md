@@ -1,11 +1,13 @@
 # 0006. AWS deployment: Lambda behind API Gateway HTTP API, provisioned with CDK in C#
 
-- Status: **Superseded in part by [0008](0008-container-hosting-on-fargate.md) (hosting)**. Originally Accepted, with the Lambda hosting model confirmed by the user on 2026-12-23; the user later changed the hosting decision to a .NET container on ECS Fargate (ADR 0008, confirmed).
+- Status: **Superseded in part by [0008](0008-container-hosting-on-fargate.md) (hosting) and [0009](0009-prototype-scope-and-operations.md) (environments, log retention, alarms)**. Originally Accepted, with the Lambda hosting model confirmed by the user on 2026-12-23; the user later changed the hosting decision to a .NET container on ECS Fargate (ADR 0008, confirmed).
 - Date: 2026-12-23
 
 > **What is still in force from this ADR:** CDK in C# (`infra/BondCalc.Infra`); separate `dev` and `prod` stacks with separate Cognito user pools; CI deploys via OIDC with `cdk diff` / manual prod approval; SSM Parameter Store for non-secret configuration and no Secrets Manager; CloudWatch for logs (with retention), EMF metrics and alarms to SNS; calendars and market profiles embedded in the deployable; API Gateway HTTP API as the front door with stage throttling; the fail-fast time-zone startup check.
 >
 > **What is superseded by ADR 0008:** the compute choice (Lambda, `AddAWSLambdaHosting`, function settings, reserved concurrency), the cold-start mitigation plan (including SnapStart), "Dockerfile as CI smoke test only", "no container registry", and the Lambda-specific alarms. The text below is kept unchanged as the historical record.
+>
+> **What is superseded by [ADR 0009](0009-prototype-scope-and-operations.md) (prototype scope, confirmed by the user):** the separate `dev` and `prod` environments (replaced by one `BondCalc-Demo` stack and one Cognito user pool; no manual prod approval), the log retention values (now 7 days), and the prod alarms (none for the demo). The open region item is settled: default **eu-west-2**, overridable via CDK context. All other points listed above as still in force remain so.
 
 ## Context
 

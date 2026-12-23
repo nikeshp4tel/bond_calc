@@ -14,20 +14,21 @@ Decisions are recorded in [`docs/adr/`](adr/README.md); this page is the current
 | Numbers | C# `decimal` throughout, including solvers and discounting, with a custom `DecimalMath` for fractional powers | [0003](adr/0003-exact-decimal-numeric-policy.md) |
 | Settlement date | Optional request field. When absent: trade date = today in the market's time zone (`America/New_York` for US), settlement = trade date + 1 business day (T+1, from the market profile). Derived at the API edge via `TimeProvider`; the core always receives an explicit date | [0004](adr/0004-settlement-date-defaulting.md) |
 | Holiday calendars | Hand-maintained JSON holiday lists with declared coverage, behind `IBusinessCalendar` / `ICalendarProvider` | [0005](adr/0005-hand-maintained-holiday-calendars.md) |
-| Deployment (platform) | AWS; CDK in C#; separate `dev` and `prod` stacks; API Gateway HTTP API front door with throttling; calendars embedded in the deployable; config in env vars / SSM Parameter Store, no secrets; CloudWatch logs, EMF metrics, alarms | [0006](adr/0006-aws-deployment.md) (non-hosting parts) |
-| Hosting | **.NET 10 container on ECS Fargate (arm64), confirmed by the user**, behind the HTTP API via a VPC link to Cloud Map (no ALB, no NAT; task in a public subnet, security group open only to the VPC link); chiselled-extra non-root base image (ICU + tzdata); ECR; 1 task always on (about USD 11-15/month, approximate). Supersedes the Lambda choice in 0006; ALB variant is the upgrade path | [0008](adr/0008-container-hosting-on-fargate.md) |
-| Authentication | JWT bearer access tokens issued by an Amazon Cognito user pool (client credentials for machines, auth code + PKCE for users); validated in the app with `JwtBearer`; scope `bond-calc/calculate` required everywhere except `/health/live` | [0007](adr/0007-jwt-authentication.md) |
+| Deployment (platform) | AWS; CDK in C#; API Gateway HTTP API front door with throttling; calendars embedded in the deployable; config in env vars / SSM Parameter Store, no secrets; CloudWatch logs and EMF metrics | [0006](adr/0006-aws-deployment.md) (non-hosting parts) |
+| Hosting | **.NET 10 container on ECS Fargate (arm64), confirmed by the user**, behind the HTTP API via a VPC link to Cloud Map (no ALB, no NAT; task in a public subnet, security group open only to the VPC link); chiselled-extra non-root base image (ICU + tzdata); ECR. Supersedes the Lambda choice in 0006; ALB variant is the upgrade path | [0008](adr/0008-container-hosting-on-fargate.md) |
+| Prototype scope and operations | **Demo prototype, confirmed by the user.** One environment (`BondCalc-Demo`, replacing dev + prod); default region **eu-west-2** (CDK context `region` overrides); **switched on/off manually** by setting the ECS desired count to 1/0 (CLI one-liner; CDK flag `apiRunning`), about USD 0.40-0.55 per day on and about USD 1/month off (approximate); optional nightly auto-off; 7-day log retention; no alarms; ECR basic scanning only, other hardening deferred | [0009](adr/0009-prototype-scope-and-operations.md) |
+| Authentication | JWT bearer access tokens issued by an Amazon Cognito user pool (client credentials for machines, auth code + PKCE for users); validated in the app with `JwtBearer`; scope `bond-calc/calculate` required everywhere except `/health/live`. **Unchanged by 0009** (see open question 1) | [0007](adr/0007-jwt-authentication.md) |
 | Price format | Decimal prices only (for example `99.53125`). UST 32nds notation (`99-17+`) is **out of scope for now** | (this page, section 6) |
 
 ### Working assumptions (defaults, not yet confirmed by the user)
 
-1. **Users:** a personal or small-team analytical tool. No multi-tenancy, no persistence. Access requires a JWT (ADR 0007). Usage pattern **confirmed by the user**: occasional calculations with long quiet gaps. The user has nonetheless chosen an always-on container and accepts its idle cost (ADR 0008).
+1. **Users:** a personal or small-team analytical tool, currently a **demo prototype** (confirmed, ADR 0009). No multi-tenancy, no persistence. Access requires a JWT (ADR 0007). Usage pattern **confirmed by the user**: occasional calculations with long quiet gaps; the container is switched on for demos and off otherwise (ADR 0009).
 2. **Instruments:** fixed-coupon bullets and zero-coupon bonds first. FRNs, inflation-linked, amortizing, callable/putable come later (callables and OAS through the `IBondPricer` seam).
 3. **Markets:** US Treasuries and US corporates first. Conventions are data (market profiles), so adding gilts or Bunds should mean adding configuration, not code branches.
 4. **Accuracy:** match QuantLib and published US Treasury worked examples to 1e-6 per 100 face in price (internal target is tighter: see section 7).
 5. **Data:** bond terms are passed in each request. Reference data (market profiles, calendars) is hand-maintained in the repo. No real-time prices or feeds.
-6. **Availability:** a single Fargate task in one AZ is acceptable; a task or AZ failure means a short outage (a minute or two) while ECS replaces it (ADR 0008).
-7. **Hosting location:** running outside AWS is not planned (ADR 0006), though the container image would run elsewhere if that changes.
+6. **Availability:** none promised for the demo. While switched off the API returns 503; switching on takes 1-2 minutes. While on, a single Fargate task in one AZ; a task or AZ failure means a short outage while ECS replaces it (ADR 0008, 0009).
+7. **Hosting location:** AWS, default region eu-west-2 (confirmed, ADR 0009); running outside AWS is not planned (ADR 0006), though the container image would run elsewhere if that changes. The hosting region does not affect market dates: "today" for US bonds is always `America/New_York` (ADR 0004).
 8. **Request duration:** every request completes well within the HTTP API's 30 s integration timeout (no synchronous batch work).
 
 If any of these changes, revisit sections 2, 4 and 6 first.
@@ -76,7 +77,7 @@ flowchart LR
 | **BondCalc.Core** | Day counts, business-day calendars (the type, not the data), schedule generation, cash flows, accrued interest, price/yield, risk, solvers, decimal math | Read the clock, read files, log, know about HTTP or JSON. Every function takes all inputs explicitly, including the settlement date |
 | **BondCalc.ReferenceData** | Load and validate market profiles and holiday calendars from embedded JSON; implement `ICalendarProvider` and `IMarketProfileProvider` | Contain analytics |
 | **BondCalc.Api** | HTTP endpoints, JWT validation and scope policies, request validation, resolving a missing settlement date from `TimeProvider`, mapping DTOs, output rounding, OpenAPI, health checks; plain Kestrel host on port 8080 (no Lambda adapter); periodic `CalendarCoverageDaysRemaining` metric | Contain analytics or convention logic beyond "which profile and which date"; issue tokens or hold secrets |
-| **infra/BondCalc.Infra** (CDK, C#) | Define AWS resources per environment: VPC (public subnets, no NAT), ECS cluster, Fargate service and task definition, Cloud Map namespace, VPC link, HTTP API, Cognito, SSM parameters, log groups, alarms; plus a shared ECR repository | Be referenced by application projects |
+| **infra/BondCalc.Infra** (CDK, C#) | Define AWS resources for the `BondCalc-Demo` stack (region from context, default eu-west-2): VPC (public subnets, no NAT), ECS cluster `bond-calc-demo`, Fargate service `bond-calc-api` (desired count from the `apiRunning` flag) and task definition, Cloud Map namespace, VPC link, HTTP API, Cognito, SSM parameters, 7-day log groups, optional nightly auto-off schedule; plus a shared ECR repository | Be referenced by application projects |
 | **tools/golden** (Python, offline) | Generate golden fixtures from a pinned QuantLib-Python version | Be needed at build or runtime |
 
 Seams for growth (named now, not built now):
@@ -121,9 +122,11 @@ bond_calc/
                                    # (chiselled image has no shell/curl for the ECS health check)
   .dockerignore
   infra/
-    BondCalc.Infra/                # CDK app (C#): BondCalcStack per env (dev, prod) + shared EcrStack;
+    BondCalc.Infra/                # CDK app (C#): BondCalcStack (one instance: BondCalc-Demo) + shared EcrStack;
+                                   # cdk.json context: region (default eu-west-2), apiRunning (default true);
                                    # compute isolated in one construct (ApiCompute: VPC, ECS/Fargate,
                                    # Cloud Map, VPC link)
+  scripts/                         # demo-on.sh, demo-off.sh, demo-status.sh (AWS CLI one-liners, ADR 0009)
   tests/
     BondCalc.Core.Tests/           # unit + property tests (e.g. CsCheck or FsCheck)
     BondCalc.Golden.Tests/         # reads fixtures/*.json, compares within tolerance
@@ -276,7 +279,7 @@ All protected endpoints sit behind the fallback authorization policy (ADR 0007):
 
 ```http
 POST /api/v1/bond-calculations HTTP/1.1
-Host: <api-id>.execute-api.<region>.amazonaws.com
+Host: <api-id>.execute-api.eu-west-2.amazonaws.com
 Authorization: Bearer eyJraWQiOi...   (Cognito access token)
 Content-Type: application/json
 ```
@@ -363,13 +366,15 @@ Content-Type: application/json
 | API | Defaulted settlement with `FakeTimeProvider` (e.g. NY 23:30 vs UTC date boundary, weekend, holiday), error mapping | `Microsoft.Extensions.TimeProvider.Testing` |
 | Reference data | Every calendar file: sorted, no duplicates, no weekend holidays, all dates within declared coverage | Date-independent; does not depend on today's date |
 | Auth | Real `JwtBearer` validation against a test issuer and in-memory signing key; tokens minted by a `TestTokens` helper: no token, expired, wrong issuer, ID token, unknown `client_id` (401), missing scope (403), valid (200), `/health/live` anonymous | Authentication is never disabled in tests (ADR 0007) |
-| Container image | CI builds the arm64 image (cross-published, no QEMU), runs it, checks `/health/live` returns 200 and that the health probe exits 0, and that the time-zone startup check passes (the image starts at all); then pushes to ECR tagged with the commit SHA. ECR scan-on-push results reviewed | ADR 0008 |
-| Performance | `BondCalc.Benchmarks` plus a short load test (for example 20 requests/s) against the dev task to confirm 0.25 vCPU / 0.5 GB is enough | Before first prod deploy, ADR 0008 |
-| Deployment smoke | After each deploy: `/health/live` returns 200; an authenticated calculation with a known bond returns the expected golden values | Run by the pipeline against dev, then prod (prod deploys the same image digest tested in dev) |
+| Container image | CI builds the arm64 image (cross-published, no QEMU), runs it, checks `/health/live` returns 200 and that the health probe exits 0, and that the time-zone startup check passes (the image starts at all); then pushes to ECR tagged with the commit SHA. ECR basic scan-on-push results reviewed | ADR 0008, 0009 |
+| Performance | `BondCalc.Benchmarks` plus a short load test (for example 20 requests/s) against the demo task to confirm 0.25 vCPU / 0.5 GB is enough | Before the first demo, ADR 0008 |
+| Deployment smoke | After each deploy: `/health/live` returns 200; authenticated `/health` shows calendar coverage healthy (replaces the coverage alarm for the demo); an authenticated calculation with a known bond returns the expected golden values | Run against `BondCalc-Demo` (ADR 0009) |
 
-**CI pipeline outline:** build and test -> build image -> run image checks -> push to ECR -> `cdk diff` (pull requests) / `cdk deploy` dev on merge -> smoke test dev -> manual approval -> `cdk deploy` prod -> smoke test prod. A scheduled weekly build plus a dependency bot (Renovate or Dependabot) keeps the base-image digest and SDK patch current; rebuild and redeploy at least monthly (ADR 0008).
+**Pipeline outline (single demo environment, ADR 0009):** build and test -> build image -> run image checks -> push to ECR -> `cdk diff` (pull requests) / `cdk deploy BondCalc-Demo` (leaves the service on unless `-c apiRunning=false`) -> smoke test -> switch off if no demo is planned. Automated patching (weekly build, dependency bot) is deferred for the demo: rebuild and redeploy before a demo if the image is more than about a month old, or on a critical CVE.
 
-## 9. Deployment (see ADR 0008 for hosting, ADR 0006 for the rest)
+## 9. Deployment (ADR 0008 for hosting, ADR 0009 for prototype operations, ADR 0006 for the rest)
+
+Region: **eu-west-2 (London)** by default, set in the CDK stack `Env` from context `region` (in `cdk.json`), overridable with `cdk deploy -c region=<other>`. Bootstrap once with `cdk bootstrap aws://<account-id>/eu-west-2`. The hosting region does not affect market dates (US "today" is always `America/New_York`).
 
 ```mermaid
 flowchart LR
@@ -384,18 +389,21 @@ flowchart LR
         ECR[(ECR bond-calc-api<br/>immutable SHA tags,<br/>scan on push, lifecycle)]
     end
 
-    subgraph AWS[AWS - one stack per environment: BondCalc-Dev, BondCalc-Prod]
+    subgraph AWS[AWS eu-west-2 - one stack: BondCalc-Demo]
         Cognito[Amazon Cognito user pool<br/>resource server bond-calc<br/>scope bond-calc/calculate]
         HttpApi[API Gateway HTTP API<br/>stage throttling, access logs]
         subgraph VPC[VPC - public subnets, 2 AZs, no NAT]
             VpcLink[HTTP API VPC link<br/>own security group]
             CloudMap[Cloud Map service<br/>SRV: task IP + 8080<br/>ECS-managed health]
-            Task[Fargate task arm64<br/>0.25 vCPU / 0.5 GB<br/>.NET 10 Kestrel :8080, non-root<br/>chiselled-extra image<br/>calendars + profiles embedded<br/>SG: inbound 8080 from VPC link only]
+            Task[Fargate task arm64, desired 0 or 1<br/>0.25 vCPU / 0.5 GB<br/>.NET 10 Kestrel :8080, non-root<br/>chiselled-extra image<br/>calendars + profiles embedded<br/>SG: inbound 8080 from VPC link only]
         end
         SSM[(SSM Parameter Store<br/>/bond-calc/env/...)]
-        CW[CloudWatch<br/>awslogs, EMF metrics, alarms]
-        SNS[SNS topic<br/>alarm email]
+        CW[CloudWatch<br/>awslogs 7-day retention,<br/>EMF metrics, no alarms]
+        Sched[EventBridge Scheduler<br/>optional nightly auto-off]
     end
+
+    Operator[Operator<br/>demo-on / demo-off] -->|ecs update-service<br/>desired count 1 / 0| Task
+    Sched -.->|desired count 0| Task
 
     CI -->|docker push| ECR
     CI -->|CloudFormation via CDK| AWS
@@ -413,26 +421,49 @@ flowchart LR
     Task -.->|JWKS once per task, refreshed by JwtBearer| Cognito
     Task -->|awslogs| CW
     HttpApi --> CW
-    CW --> SNS
 ```
 
 | Concern | Choice |
 |---|---|
-| Compute | ECS Fargate service, arm64, one task (dev desired 1; prod min 1, max 2 for rolling deploys). Start 0.25 vCPU / 0.5 GB, measure decimal-math load, step up if needed. Plain Kestrel, no Lambda adapter. **Confirmed by the user**, accepting about USD 11-15/month per environment (approximate, unverified) |
-| Scale to zero | Not supported by a plain Fargate service (no start-on-request). Optional for dev: scheduled scaling to 0 out of hours |
+| Compute | ECS Fargate service `bond-calc-api` in cluster `bond-calc-demo`, arm64, desired count **1 when on, 0 when off** (max 200 % during rolling deploys). Start 0.25 vCPU / 0.5 GB, measure decimal-math load, step up if needed. Plain Kestrel, no Lambda adapter. **Confirmed by the user** |
+| Environments | **One: `BondCalc-Demo`** (ADR 0009, supersedes dev + prod from 0006). A second environment is another instance of the same stack class when needed |
+| On/off | Manual, ADR 0009: AWS CLI one-liners (section 9.1); deploys honour CDK context `apiRunning` (default `true`). While off, the HTTP API returns 503; switching on takes 1-2 minutes. Optional EventBridge Scheduler auto-off nightly (Europe/London). `cdk destroy` only for final teardown (it changes the API URL and Cognito ids) |
+| Cost (approximate, unverified) | On: about USD 0.40-0.55 per day. Off: about USD 1/month (Cloud Map private hosted zone, ECR storage, log storage; HTTP API, VPC link and Cognito have no idle charge) |
 | Network | Dedicated VPC, public subnets only, no NAT gateway. Task has a public IP for outbound (ECR, CloudWatch, SSM, Cognito JWKS); its security group allows inbound 8080 only from the VPC link security group |
 | Front door | API Gateway HTTP API (default endpoint, custom domain optional later) -> VPC link -> Cloud Map (SRV) -> task. Stage throttling as the cost/abuse cap. 30 s integration timeout |
-| Image | Multi-stage Dockerfile, `dotnet publish -r linux-arm64`, runtime `aspnet:10.0-noble-chiseled-extra` (ICU + tzdata, non-root, no shell) pinned by digest; ReadyToRun optional. Pushed to ECR by CI, immutable commit-SHA tags, scan on push, lifecycle policy (untagged 1 day, keep last 10-20) |
+| Image | Multi-stage Dockerfile, `dotnet publish -r linux-arm64`, runtime `aspnet:10.0-noble-chiseled-extra` (ICU + tzdata, non-root, no shell) pinned by digest; ReadyToRun optional. Pushed to ECR by CI, immutable commit-SHA tags, **basic** scan on push (no Inspector enhanced scanning, ADR 0009), lifecycle policy (untagged 1 day, keep last 10-20) |
 | Health | Container health check runs a bundled probe binary against `/health/live`; ECS replaces unhealthy tasks and updates Cloud Map health. No ALB health checks |
 | Deployments | Rolling (min healthy 100 %, max 200 %), deployment circuit breaker with automatic rollback; post-deploy smoke test |
-| Patching | Rebuild and redeploy at least monthly and on critical CVEs; weekly scheduled build plus dependency bot for base-image digest |
+| Patching | Demo: rebuild and redeploy before a demo if the image is over about a month old, and on critical CVEs. Weekly scheduled build plus dependency bot deferred until non-demo use (ADR 0009) |
 | Reference data | Embedded in the image; changes ship by build and deploy, after the validation tests |
 | Config and secrets | SSM Parameter Store / CDK values injected as task-definition env vars or `secrets` (read at task start; changes need a new deployment). The API holds no secrets; no Secrets Manager |
-| Observability | JSON logs via `awslogs` (non-blocking) to CloudWatch with set retention; EMF metrics (solver failures; `CalendarCoverageDaysRemaining` emitted daily); prod alarms: HTTP API 5xx and p95, running task count < 1, CPU/memory high, calendar coverage < 365 days |
-| IaC | CDK in C#, `infra/BondCalc.Infra`; compute in the `ApiCompute` construct; ECR in a shared stack |
-| Environments | `dev` and `prod` stacks with separate resources, including separate Cognito user pools; prod promotes the image digest tested in dev; prod to its own account when more than one person deploys |
+| Observability | JSON logs via `awslogs` (non-blocking) to CloudWatch, **7-day retention** for app and access logs; EMF metrics (solver failures; `CalendarCoverageDaysRemaining` emitted daily while running). **No alarms or SNS for the demo** (a task-count alarm would fire whenever it is off); calendar coverage checked via `/health` in the smoke test. The 0008 alarm set returns with a non-demo environment |
+| IaC | CDK in C#, `infra/BondCalc.Infra`; compute in the `ApiCompute` construct; ECR in a shared stack; region and `apiRunning` from CDK context |
+| Security posture (demo) | Kept: JWT (ADR 0007), HTTP API throttling, non-root image, inbound-closed task security group, no secrets in the API, ECR basic scanning. Deferred until non-demo use: Inspector enhanced scanning, automated patching, private subnets/NAT or VPC endpoints, IAM least-privilege review, separate prod account, WAF/edge filter, HTTP API JWT authorizer pre-filter, custom domain, CloudTrail/GuardDuty/Security Hub, alarms (full list in ADR 0009) |
 | Startup checks | Fail fast if embedded JSON is invalid or a profile's `TimeZoneId` (for example `America/New_York`) cannot be resolved in the image; the circuit breaker rolls back such a deploy |
 | Upgrade path | ALB variant (about USD 30-40/month) if requests need > 30 s, ALB health checks are needed, or traffic needs several tasks. Reverting to Lambda is low cost (host-neutral `Program.cs`, one CDK construct) |
+
+### 9.1 Operations: switching the demo on and off (ADR 0009)
+
+```bash
+# ON (about 1-2 minutes until requests succeed)
+aws ecs update-service --region eu-west-2 --cluster bond-calc-demo --service bond-calc-api --desired-count 1
+aws ecs wait services-stable --region eu-west-2 --cluster bond-calc-demo --services bond-calc-api
+
+# OFF
+aws ecs update-service --region eu-west-2 --cluster bond-calc-demo --service bond-calc-api --desired-count 0
+
+# STATUS
+aws ecs describe-services --region eu-west-2 --cluster bond-calc-demo --services bond-calc-api \
+  --query "services[0].{desired:desiredCount,running:runningCount}"
+
+# Deploy a change but leave it off
+cdk deploy BondCalc-Demo -c apiRunning=false
+```
+
+- A plain `cdk deploy BondCalc-Demo` leaves the service **on** (it resets desired count to the `apiRunning` flag, default `true`); switch off afterwards if no demo is planned.
+- URL, Cognito user pool, client ids and secrets do not change across on/off cycles.
+- `cdk destroy BondCalc-Demo` is for final teardown only: zero cost, but a new API URL and new Cognito ids/secrets on the next deploy.
 
 ## 10. Authentication flow (see ADR 0007)
 
@@ -464,12 +495,11 @@ Users of a future UI follow the same path, except that step 1 is a Cognito manag
 
 ## 11. Open questions
 
-Hosting model is settled: a .NET container on ECS Fargate via VPC link + Cloud Map, confirmed by the user (ADR 0008, superseding the Lambda choice in ADR 0006).
+Settled: hosting is a .NET container on ECS Fargate via VPC link + Cloud Map (ADR 0008). Prototype operations are settled by ADR 0009: one `BondCalc-Demo` environment in eu-west-2, manual on/off via desired count, ECR basic scanning only (no Inspector enhanced scanning), 7-day logs, no alarms.
 
-1. Confirm the working assumptions in section 1 (users, instruments, markets, accuracy bar, single-task availability, AWS-only hosting).
-2. AWS region (for example `us-east-1` for US markets) and whether a custom domain is wanted now or later.
-3. Who calls the API first: only scripts/spreadsheets (machine-to-machine), or also humans through a UI? Decides whether the Cognito user-login client and managed login are set up now.
-4. Where the repository and CI live (for example GitHub Actions with OIDC to AWS; arm64 runner or cross-publish), and whether one AWS account with two stacks is acceptable to start.
-5. Dev cost: run dev 24x7, or scale it to 0 out of hours with scheduled scaling?
-6. Amazon Inspector enhanced (continuous) image scanning, or basic scan-on-push only?
-7. Implementation checks (not user decisions): confirm the `aspnet:10.0-noble-chiseled-extra` arm64 tag and pin its digest; confirm HTTP API VPC link / Cloud Map SRV requirements and current prices.
+1. **JWT for the demo (needs an explicit answer).** JWT stays as decided in ADR 0007. Did "let's not worry about security" also mean dropping JWT for the demo? If so: every endpoint becomes anonymous on a public `execute-api.eu-west-2` URL, callable by anyone who finds it while the demo is on; no Cognito token step. Recommendation if dropped: keep (and tighten, for example 5 requests/s, burst 10) HTTP API throttling, and implement it as a configuration switch defaulting to auth on, recorded in a new ADR, so re-enabling is a deploy, not a rewrite.
+2. Add the optional nightly auto-off (EventBridge Scheduler, Europe/London 22:00)? Recommended.
+3. Confirm the working assumptions in section 1 (users, instruments, markets, accuracy bar).
+4. Who calls the API first: only scripts/spreadsheets (machine-to-machine), or also humans through a UI? Decides whether the Cognito user-login client and managed login are set up now.
+5. Where the repository and CI live (for example GitHub Actions with OIDC to AWS), or whether demo deploys run from a workstation for now. Custom domain: later (deferred).
+6. Implementation checks (not user decisions): confirm the `aspnet:10.0-noble-chiseled-extra` arm64 tag and pin its digest; confirm Fargate arm64, HTTP API VPC link / Cloud Map integration and Cognito in eu-west-2, the "no idle charge" for HTTP API VPC links, and eu-west-2 prices.

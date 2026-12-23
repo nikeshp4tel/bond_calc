@@ -1,7 +1,9 @@
 # 0008. Container hosting on ECS Fargate behind the HTTP API (VPC link + Cloud Map)
 
-- Status: Accepted. **Confirmed by the user** on 2026-12-23
+- Status: Accepted. **Confirmed by the user** on 2026-12-23. **Superseded in part by [0009](0009-prototype-scope-and-operations.md)** (operations for the prototype)
 - Date: 2026-12-23
+
+> **Superseded by ADR 0009 (prototype scope, confirmed by the user):** the per-environment desired counts and the always-on assumption (now one `BondCalc-Demo` environment, switched on/off manually by setting desired count 1/0, with a CDK `apiRunning` context flag); the dev scheduled-scaling option; the "ECS running task count < 1" alarm and the other prod alarms (none for the demo); log retention (now 7 days); the automated weekly-build/dependency-bot patching cadence (deferred; rebuild before a demo if the image is over about a month old). Inspector enhanced scanning is decided against (basic scan on push only). Everything else below (Fargate arm64, VPC link + Cloud Map, no ALB/NAT, chiselled-extra image, health probe, rolling deploys with circuit breaker, ECR settings) stays in force. The text below is kept unchanged as the historical record.
 - Supersedes: the **hosting (compute) decision** of [ADR 0006](0006-aws-deployment.md) (Lambda). All other 0006 decisions stay in force: CDK in C#, separate `dev`/`prod` stacks, SSM Parameter Store for configuration, CloudWatch for logs/metrics/alarms, calendars embedded in the deployable, HTTP API as the front door.
 
 ## Context
