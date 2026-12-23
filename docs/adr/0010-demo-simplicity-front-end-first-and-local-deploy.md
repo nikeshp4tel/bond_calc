@@ -103,7 +103,7 @@ ADR 0007 validation rules, scope `bond-calc/calculate` and the fallback policy a
 | Item | Before | Now |
 |---|---|---|
 | Container health check | Native-AOT `BondCalc.HealthProbe` in the image | **None.** ECS replaces the task if the process exits; the startup checks make a bad image exit, so the circuit breaker still rolls back. Accepted risk: a hung but running process is not replaced automatically (switch off and on). Brief 503s while a new task starts during a deploy |
-| Health endpoints | `/health/live` (anonymous) plus protected `/health` readiness | `/health/live` only. Calendar coverage is visible via `GET /api/v1/calendars/{id}` and enforced by the 422 `calendar-coverage-exceeded` error (0005) |
+| Health endpoints | `/health/live` (anonymous) plus protected `/health` readiness | `/health/live` only. Calendar coverage is visible via `GET /api/bond-calculation-service/calendars/{id}` and enforced by the 422 `calendar-coverage-exceeded` error (0005) |
 | Image registry | Shared ECR stack, CI push, SHA tags, lifecycle policy | CDK image asset built by `cdk deploy` |
 | Base image | Pinned by digest | Pinned by tag (`10.0-noble-chiseled-extra`, verify it exists) |
 | Configuration | Env vars and SSM Parameter Store | Env vars set by CDK only |

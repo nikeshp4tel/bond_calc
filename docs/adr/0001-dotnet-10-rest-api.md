@@ -25,7 +25,7 @@ Option A.
 - `BondCalc.ReferenceData`: loads market profiles and calendars from embedded JSON.
 - `BondCalc.Api`: ASP.NET Core minimal API; endpoints validate, resolve settlement date, map DTOs, call the core and round output.
 - Errors as RFC 9457 ProblemDetails; OpenAPI via `Microsoft.AspNetCore.OpenApi`.
-- Versioned path prefix `/api/v1`.
+- Path prefix `/api/bond-calculation-service` (changed by the user on 2026-12-23 from the originally proposed `/api/v1`; no version segment for now).
 - Dates are `DateOnly` everywhere in the domain and on the wire (ISO 8601 `yyyy-MM-dd`).
 - Banned-API analyzer (`Microsoft.CodeAnalysis.BannedApiAnalyzers`) in `BondCalc.Core` forbids `DateTime.Now`, `DateTime.Today`, `DateTime.UtcNow`, `DateTimeOffset.Now/UtcNow` and file I/O, so the "pure core" rule is enforced by the build, not by review.
 

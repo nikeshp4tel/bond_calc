@@ -148,7 +148,7 @@ sequenceDiagram
 
     B->>A: OPTIONS preflight (no token)
     A-->>B: 204 + CORS headers (allowed origin only)
-    B->>A: POST /api/v1/bond-calculations, Bearer access token
+    B->>A: POST /api/bond-calculation-service/bond-calculations, Bearer access token
     A->>A: validate JWT + scope (401/403)
     A->>A: validate request; load profile + calendar
     alt settlementDate missing
@@ -161,13 +161,13 @@ sequenceDiagram
 
 ## 6. REST API
 
-Base path `/api/v1`, System.Text.Json, OpenAPI via `Microsoft.AspNetCore.OpenApi`. **The OpenAPI document is the front end's contract**: generated at build time and committed with the API (served live only in Development).
+Base path `/api/bond-calculation-service` (user decision 2026-12-23; no version segment for now, add one later if a breaking change is needed), System.Text.Json, OpenAPI via `Microsoft.AspNetCore.OpenApi`. **The OpenAPI document is the front end's contract**: generated at build time and committed with the API (served live only in Development).
 
 | Method | Path | Purpose | Access |
 |---|---|---|---|
-| POST | `/api/v1/bond-calculations` | Price from yield, or yield from clean/dirty price, plus accrued and risk | Token, scope `bond-calc/calculate` |
-| GET | `/api/v1/market-profiles`, `/api/v1/market-profiles/{id}` | Profiles and conventions | Token |
-| GET | `/api/v1/calendars/{id}` | Calendar coverage and holidays | Token |
+| POST | `/api/bond-calculation-service/bond-calculations` | Price from yield, or yield from clean/dirty price, plus accrued and risk | Token, scope `bond-calc/calculate` |
+| GET | `/api/bond-calculation-service/market-profiles`, `/api/bond-calculation-service/market-profiles/{id}` | Profiles and conventions | Token |
+| GET | `/api/bond-calculation-service/calendars/{id}` | Calendar coverage and holidays | Token |
 | GET | `/health/live` | Liveness, no detail | Anonymous |
 
 Every endpoint is protected by the fallback policy unless explicitly anonymous. CORS: one default policy, origins from `Cors:AllowedOrigins`, methods GET/POST, headers `Authorization`/`Content-Type`, no credentials, applied before authentication.
