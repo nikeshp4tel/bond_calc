@@ -14,17 +14,19 @@ Decisions are recorded in [`docs/adr/`](adr/README.md); this page is the current
 | Numbers | C# `decimal` throughout, including solvers and discounting, with a custom `DecimalMath` for fractional powers | [0003](adr/0003-exact-decimal-numeric-policy.md) |
 | Settlement date | Optional request field. When absent: trade date = today in the market's time zone (`America/New_York` for US), settlement = trade date + 1 business day (T+1, from the market profile). Derived at the API edge via `TimeProvider`; the core always receives an explicit date | [0004](adr/0004-settlement-date-defaulting.md) |
 | Holiday calendars | Hand-maintained JSON holiday lists with declared coverage, behind `IBusinessCalendar` / `ICalendarProvider` | [0005](adr/0005-hand-maintained-holiday-calendars.md) |
-| Deployment | AWS Lambda (`dotnet10`, arm64) running the ASP.NET Core app behind an API Gateway HTTP API; calendars embedded in the package; config in env vars / SSM Parameter Store; CloudWatch logs, EMF metrics, alarms; CDK in C#; separate `dev` and `prod` stacks | [0006](adr/0006-aws-deployment.md) |
+| Deployment | AWS Lambda (`dotnet10`, arm64) running the ASP.NET Core app behind an API Gateway HTTP API, **confirmed over Fargate because usage is occasional with long quiet gaps**; container path kept open (host-neutral `Program.cs`, Dockerfile built in CI, compute in one CDK construct); calendars embedded in the package; config in env vars / SSM Parameter Store; CloudWatch logs, EMF metrics, alarms; CDK in C#; separate `dev` and `prod` stacks | [0006](adr/0006-aws-deployment.md) |
 | Authentication | JWT bearer access tokens issued by an Amazon Cognito user pool (client credentials for machines, auth code + PKCE for users); validated in the app with `JwtBearer`; scope `bond-calc/calculate` required everywhere except `/health/live` | [0007](adr/0007-jwt-authentication.md) |
 | Price format | Decimal prices only (for example `99.53125`). UST 32nds notation (`99-17+`) is **out of scope for now** | (this page, section 6) |
 
 ### Working assumptions (defaults, not yet confirmed by the user)
 
-1. **Users:** a personal or small-team analytical tool. No multi-tenancy, no persistence. Access requires a JWT (ADR 0007).
+1. **Users:** a personal or small-team analytical tool. No multi-tenancy, no persistence. Access requires a JWT (ADR 0007). Usage pattern **confirmed by the user**: occasional calculations with long quiet gaps (the reason for Lambda, ADR 0006).
 2. **Instruments:** fixed-coupon bullets and zero-coupon bonds first. FRNs, inflation-linked, amortizing, callable/putable come later (callables and OAS through the `IBondPricer` seam).
 3. **Markets:** US Treasuries and US corporates first. Conventions are data (market profiles), so adding gilts or Bunds should mean adding configuration, not code branches.
 4. **Accuracy:** match QuantLib and published US Treasury worked examples to 1e-6 per 100 face in price (internal target is tighter: see section 7).
 5. **Data:** bond terms are passed in each request. Reference data (market profiles, calendars) is hand-maintained in the repo. No real-time prices or feeds.
+6. **Cold starts:** a cold start of roughly a second after an idle period is acceptable for occasional use (ADR 0006).
+7. **Hosting location:** running outside AWS is not planned (ADR 0006).
 
 If any of these changes, revisit sections 2, 4 and 6 first.
 
@@ -81,7 +83,7 @@ Seams for growth (named now, not built now):
 - `BondCalc.Core` is a normal class library: a CLI or Excel add-in can reference it directly later.
 - `ICurveProvider` (future): needed only when G/I/Z-spreads come into scope.
 - Price formatting (future): UST 32nds (`99-16`, `99-16+`, `99-163`) would be a parse/format concern in the API's DTO mapping (for example a `priceFormat` request option and a `PriceNotation` formatter). The core always works in decimal prices, so adding it later does not touch the core.
-- Hosting: the API is a plain ASP.NET Core app, so it can move from Lambda to ECS Fargate (Express Mode) with a `Dockerfile`, ECR and a different CDK construct (ADR 0006).
+- Hosting: the API is a plain ASP.NET Core app with a host-neutral `Program.cs`; a `Dockerfile` is kept building in CI and compute is one CDK construct, so moving from Lambda to ECS Fargate means adding ECR and swapping that construct (ADR 0006, including its revisit triggers).
 - Token issuer: Cognito specifics are configuration plus one validator class; another OIDC provider is a configuration change (ADR 0007).
 
 ## 3. Solution layout
@@ -108,11 +110,12 @@ bond_calc/
       market-profiles/ ust.json, us-corp.json         (embedded resources)
       JsonCalendarProvider.cs, JsonMarketProfileProvider.cs, Validation/
     BondCalc.Api/
-      Program.cs, Endpoints/, Contracts/ (request/response DTOs),
+      Program.cs, Dockerfile (CI smoke test only), Endpoints/, Contracts/ (request/response DTOs),
       SettlementDateResolver.cs, Rounding/, Health/,
       Auth/          AuthOptions.cs, CognitoAccessTokenValidator.cs, ScopeRequirement.cs
   infra/
-    BondCalc.Infra/                # CDK app (C#): BondCalcStack, instantiated for dev and prod
+    BondCalc.Infra/                # CDK app (C#): BondCalcStack, instantiated for dev and prod;
+                                   # compute isolated in one construct (ApiCompute: Lambda today)
   tests/
     BondCalc.Core.Tests/           # unit + property tests (e.g. CsCheck or FsCheck)
     BondCalc.Golden.Tests/         # reads fixtures/*.json, compares within tolerance
@@ -352,6 +355,7 @@ Content-Type: application/json
 | API | Defaulted settlement with `FakeTimeProvider` (e.g. NY 23:30 vs UTC date boundary, weekend, holiday), error mapping | `Microsoft.Extensions.TimeProvider.Testing` |
 | Reference data | Every calendar file: sorted, no duplicates, no weekend holidays, all dates within declared coverage | Date-independent; does not depend on today's date |
 | Auth | Real `JwtBearer` validation against a test issuer and in-memory signing key; tokens minted by a `TestTokens` helper: no token, expired, wrong issuer, ID token, unknown `client_id` (401), missing scope (403), valid (200), `/health/live` anonymous | Authentication is never disabled in tests (ADR 0007) |
+| Container smoke | CI builds the `Dockerfile`, runs the image and checks `/health/live` returns 200 (keeps the Fargate option working; image not deployed) | ADR 0006 |
 | Deployment smoke | After each deploy: `/health/live` returns 200; an authenticated calculation with a known bond returns the expected golden values | Run by the pipeline against dev, then prod |
 
 ## 9. Deployment (see ADR 0006)
@@ -379,7 +383,7 @@ flowchart LR
     M2M -->|2. HTTPS + Bearer| HttpApi
     User -->|2. HTTPS + Bearer| HttpApi
     HttpApi -->|proxy, header passed through| Lambda
-    Lambda -.->|JWKS fetch, cached| Cognito
+    Lambda -.->|JWKS fetched lazily on first request, cached| Cognito
     SSM -.->|config at deploy time| Lambda
     Lambda --> CW
     HttpApi --> CW
@@ -388,7 +392,10 @@ flowchart LR
 
 | Concern | Choice |
 |---|---|
-| Compute | One Lambda function hosting the whole ASP.NET Core app (`AddAWSLambdaHosting`), 1024 MB, arm64, ReadyToRun; SnapStart if cold starts matter |
+| Compute | One Lambda function hosting the whole ASP.NET Core app (`AddAWSLambdaHosting`), 1024 MB, arm64, ReadyToRun. Chosen over Fargate (about USD 11-15/month via VPC link, 30-40/month with an ALB; approximate list prices) because usage is occasional with long quiet gaps |
+| Cold starts | Assumed acceptable (about 1 s). Plan: ReadyToRun, measure init duration in dev, then SnapStart only once `dotnet10` support is confirmed in the SnapStart docs (JWKS fetched lazily, not at init), then provisioned concurrency |
+| Keeping the container option open | Host-neutral `Program.cs` (only the hosting call differs); `Dockerfile` built and smoke-tested in CI, not deployed; compute isolated in one CDK construct |
+| Revisit triggers | Steady all-day traffic; cold starts unacceptable after mitigation; synchronous calls needing > 30 s or > 6 MB payloads; a need to run off AWS |
 | Front door | API Gateway HTTP API, default endpoint (custom domain optional later); throttling plus Lambda reserved concurrency as cost caps |
 | Reference data | Embedded in the package; changes ship by deploy, after the validation tests |
 | Config and secrets | Environment variables / SSM Parameter Store (non-secret). The API holds no secrets; no Secrets Manager |
@@ -427,7 +434,9 @@ Users of a future UI follow the same path, except that step 1 is a Cognito manag
 
 ## 11. Open questions
 
-1. Confirm the working assumptions in section 1 (users, instruments, markets, accuracy bar).
+Hosting model (Lambda vs container) is settled: Lambda, confirmed by the user (ADR 0006).
+
+1. Confirm the working assumptions in section 1 (users, instruments, markets, accuracy bar, cold-start tolerance, AWS-only hosting).
 2. AWS region (for example `us-east-1` for US markets) and whether a custom domain is wanted now or later.
 3. Who calls the API first: only scripts/spreadsheets (machine-to-machine), or also humans through a UI? Decides whether the Cognito user-login client and managed login are set up now.
 4. Where the repository and CI live (for example GitHub Actions with OIDC to AWS), and whether one AWS account with two stacks is acceptable to start.
