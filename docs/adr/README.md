@@ -10,7 +10,8 @@ Number them sequentially (`NNNN-short-title.md`). To change a decision, add a ne
 | [0003](0003-exact-decimal-numeric-policy.md) | `decimal` throughout, with custom decimal math | Accepted | 2026-12-23 |
 | [0004](0004-settlement-date-defaulting.md) | Optional settlement date, defaulted from the clock at the API edge | Accepted | 2026-12-23 |
 | [0005](0005-hand-maintained-holiday-calendars.md) | Hand-maintained holiday calendars behind an interface | Accepted | 2026-12-23 |
-| [0006](0006-aws-deployment.md) | AWS deployment: Lambda behind API Gateway HTTP API, provisioned with CDK in C# | Accepted (hosting confirmed by user) | 2026-12-23 |
-| [0007](0007-jwt-authentication.md) | JWT bearer authentication with Amazon Cognito as the token issuer | Accepted | 2026-12-23 |
+| [0006](0006-aws-deployment.md) | AWS deployment: Lambda behind API Gateway HTTP API, provisioned with CDK in C# | Superseded in part by 0008 (hosting); CDK, environments, SSM, CloudWatch, embedded calendars still in force | 2026-12-23 |
+| [0007](0007-jwt-authentication.md) | JWT bearer authentication with Amazon Cognito as the token issuer | Accepted (hosting references updated for 0008) | 2026-12-23 |
+| [0008](0008-container-hosting-on-fargate.md) | Container hosting on ECS Fargate behind the HTTP API (VPC link + Cloud Map) | Accepted (confirmed by user) | 2026-12-23 |
 
 Overview: [../architecture.md](../architecture.md)

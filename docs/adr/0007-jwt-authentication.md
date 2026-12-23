@@ -2,12 +2,13 @@
 
 - Status: Accepted
 - Date: 2026-12-23
+- Updated 2026-12-23: hosting-specific references changed from Lambda to ECS Fargate (ADR 0008). The authentication decision itself is unchanged.
 
 ## Context
 
-The user requires JWT bearer tokens to access the API once it is deployed to AWS (ADR 0006). Questions to settle: who issues tokens, how the API validates them, what a token must contain to be allowed to calculate, which endpoints stay anonymous, which login flows are supported, how local development and tests work without AWS, and whether validation also happens at the gateway.
+The user requires JWT bearer tokens to access the API once it is deployed to AWS (ADR 0006; hosting now ECS Fargate per ADR 0008). Questions to settle: who issues tokens, how the API validates them, what a token must contain to be allowed to calculate, which endpoints stay anonymous, which login flows are supported, how local development and tests work without AWS, and whether validation also happens at the gateway.
 
-Constraints: personal or small-team use; callers are likely scripts, spreadsheets or a future UI; the API is stateless and should hold no secrets; the same code must run locally, in tests, on Lambda, and on a container host later.
+Constraints: personal or small-team use; callers are likely scripts, spreadsheets or a future UI; the API is stateless and should hold no secrets; the same code must run locally, in tests, and in the deployed container on ECS Fargate (and on Lambda again, should hosting ever revert).
 
 ## Options considered
 
@@ -23,8 +24,8 @@ Constraints: personal or small-team use; callers are likely scripts, spreadsheet
 
 | Option | Pros | Cons |
 |---|---|---|
-| **App only (ASP.NET Core `JwtBearer`)** | One place for rules; identical behaviour locally, in tests, on Lambda and on ECS; scope policies live beside endpoints and are unit-tested | Unauthenticated requests still invoke the Lambda (bounded by throttling and reserved concurrency, ADR 0006) |
-| API Gateway HTTP API JWT authorizer as well (defence in depth) | Rejects bad tokens before invoking Lambda | Issuer, audience and scope rules configured twice and can drift; per-route config needed for anonymous routes; behaviour not reproducible locally |
+| **App only (ASP.NET Core `JwtBearer`)** | One place for rules; identical behaviour locally, in tests and in the container on ECS; scope policies live beside endpoints and are unit-tested | Unauthenticated requests still reach the Fargate task (bounded by HTTP API stage throttling, ADR 0006/0008) |
+| API Gateway HTTP API JWT authorizer as well (defence in depth) | Rejects bad tokens before they reach the task | Issuer, audience and scope rules configured twice and can drift; per-route config needed for anonymous routes; behaviour not reproducible locally |
 | API Gateway authorizer only | No auth code in the app | App trusts whatever reaches it; local runs and a future ECS host are unprotected; rejected |
 
 ## Decision
@@ -42,7 +43,7 @@ Constraints: personal or small-team use; callers are likely scripts, spreadsheet
 | Check | Setting |
 |---|---|
 | Issuer | `Authority` = `https://cognito-idp.{region}.amazonaws.com/{userPoolId}`; `ValidIssuer` equal to it |
-| Signature | Keys discovered from the issuer's `/.well-known/openid-configuration` and its JWKS, cached and refreshed automatically by the handler (new keys after rotation are picked up on refresh); `ValidAlgorithms = ["RS256"]`; `RequireHttpsMetadata = true` |
+| Signature | Keys discovered from the issuer's `/.well-known/openid-configuration` and its JWKS, fetched once per task and cached in memory for the life of the process, refreshed automatically by the handler's configuration manager (periodically, default 12 h, and on an unknown `kid`, rate-limited to every 5 min by default), so new keys after rotation are picked up; `ValidAlgorithms = ["RS256"]`; `RequireHttpsMetadata = true`. The task reaches the Cognito endpoint over HTTPS through its public IP (no NAT, ADR 0008) |
 | Lifetime | `ValidateLifetime = true`, `RequireExpirationTime = true`; `ClockSkew` = 1 minute (default is 5) |
 | Token type | Only **access tokens**: require claim `token_use` = `access` (reject ID tokens) |
 | Audience | Cognito access tokens have **no `aud` claim**; set `ValidateAudience = false` and instead require `client_id` to be in the configured allow-list (`Auth:AllowedClientIds`). This is the audience check, done the Cognito way; it must not be skipped |
@@ -75,9 +76,10 @@ The `token_use` and `client_id` checks run in a small `CognitoAccessTokenValidat
 
 ## Consequences
 
-- The API holds no secrets and needs no outbound calls except fetching the JWKS (cached), so ADR 0006 needs no Secrets Manager or VPC.
+- The API holds no secrets and needs no outbound calls except fetching the JWKS (cached per task), so no Secrets Manager is needed; the only outbound path required is HTTPS from the task (ADR 0008 provides it via a public IP with an inbound-closed security group, no NAT gateway).
 - Adding a caller means adding a Cognito app client (in CDK) and its id to `Auth:AllowedClientIds`; removing one revokes it at the next token expiry. Tokens are not individually revocable before expiry; with a 60-minute lifetime that is acceptable.
-- Unauthenticated traffic still reaches the Lambda and is rejected there; throttling and reserved concurrency bound the cost. If that ever matters, adding the HTTP API JWT authorizer as a pre-filter is a CDK change, with the app remaining the source of truth.
+- Unauthenticated traffic still reaches the Fargate task and is rejected there; HTTP API stage throttling bounds the load, and the fixed-size task means it does not raise the compute bill. If that ever matters, adding the HTTP API JWT authorizer as a pre-filter is a CDK change, with the app remaining the source of truth.
 - Cognito-specific behaviour is isolated in configuration and `CognitoAccessTokenValidator`; switching to another OIDC provider is a configuration change plus removing that class.
+- `GET /health/live` must stay anonymous: the ECS container health check calls it from inside the task (ADR 0008).
 - Callers must handle 401 by fetching a new token and retrying once.
 - To verify against current AWS documentation when implementing: Cognito access-token claims (`token_use`, `client_id`, `scope`), managed login setup, and machine-to-machine pricing.
