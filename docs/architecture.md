@@ -21,6 +21,7 @@ Decisions are recorded in [`docs/adr/`](adr/README.md); this page is the current
 | Operations | One `BondCalc-Demo` stack in **eu-west-2**; switched **on manually**, **off automatically at 19:00 Europe/London** (and manually any time) | [0009](adr/0009-prototype-scope-and-operations.md), [0010](adr/0010-demo-simplicity-front-end-first-and-local-deploy.md) |
 | Callers | **Front-end app first** (Cognito login, auth code + PKCE; CORS in the app). Scripts later (client credentials, deferred) | [0010](adr/0010-demo-simplicity-front-end-first-and-local-deploy.md) |
 | Deployment | `cdk deploy` from the user's computer; CDK builds the arm64 image locally; no CI pipeline | [0010](adr/0010-demo-simplicity-front-end-first-and-local-deploy.md) |
+| Endpoints | Base `/api/bond-calculation-service`; POST `price`, `yield`, `accrued-interest` | [0001](adr/0001-dotnet-10-rest-api.md), [0011](adr/0011-separate-price-yield-accrued-endpoints.md) |
 | Price format | Decimal prices only; UST 32nds out of scope for now | this page |
 
 **Working assumptions (confirmed by the user 2026-12-23):** fixed-coupon bullets and zero-coupon bonds first; US Treasuries and US corporates first (other markets are added as configuration); accuracy 1e-6 per 100 face against QuantLib and published Treasury examples; bond terms are passed in each request, no persistence, no market-data feeds; no availability promise (503 while off, 1-2 minutes to switch on); every request finishes well within the HTTP API's 30 s timeout.
@@ -128,6 +129,7 @@ public interface IBondPricer
     BondAnalytics FromYield(BondTerms bond, MarketProfile profile, DateOnly settlement, decimal yield);
     BondAnalytics FromCleanPrice(BondTerms bond, MarketProfile profile, DateOnly settlement, decimal cleanPrice);
     BondAnalytics FromDirtyPrice(BondTerms bond, MarketProfile profile, DateOnly settlement, decimal dirtyPrice);
+    AccruedInterestResult Accrued(BondTerms bond, MarketProfile profile, DateOnly settlement); // no solver
 }
 
 public sealed record BondAnalytics(
@@ -148,7 +150,7 @@ sequenceDiagram
 
     B->>A: OPTIONS preflight (no token)
     A-->>B: 204 + CORS headers (allowed origin only)
-    B->>A: POST /api/bond-calculation-service/bond-calculations, Bearer access token
+    B->>A: POST /api/bond-calculation-service/yield, Bearer access token
     A->>A: validate JWT + scope (401/403)
     A->>A: validate request; load profile + calendar
     alt settlementDate missing
@@ -165,30 +167,38 @@ Base path `/api/bond-calculation-service` (user decision 2026-12-23; no version 
 
 | Method | Path | Purpose | Access |
 |---|---|---|---|
-| POST | `/api/bond-calculation-service/bond-calculations` | Price from yield, or yield from clean/dirty price, plus accrued and risk | Token, scope `bond-calc/calculate` |
+| POST | `/api/bond-calculation-service/price` | Price from a yield, plus accrued and risk | Token, scope `bond-calc/calculate` |
+| POST | `/api/bond-calculation-service/yield` | Yield from a clean or dirty price, plus accrued and risk | Token, scope `bond-calc/calculate` |
+| POST | `/api/bond-calculation-service/accrued-interest` | Accrued interest only (no price or yield needed) | Token, scope `bond-calc/calculate` |
 | GET | `/api/bond-calculation-service/market-profiles`, `/api/bond-calculation-service/market-profiles/{id}` | Profiles and conventions | Token |
 | GET | `/api/bond-calculation-service/calendars/{id}` | Calendar coverage and holidays | Token |
 | GET | `/health/live` | Liveness, no detail | Anonymous |
 
-Every endpoint is protected by the fallback policy unless explicitly anonymous. CORS: one default policy, origins from `Cors:AllowedOrigins`, methods GET/POST, headers `Authorization`/`Content-Type`, no credentials, applied before authentication.
+The three calculation endpoints are POST (ADR 0001) and share one request base: `bond`, optional `settlementDate` or `tradeDate`. They are split by what the caller wants back (ADR 0011).
 
-Request example:
+Common request base:
 
 ```json
 {
   "bond": { "issueDate": "2025-11-17", "maturityDate": "2035-11-15", "couponRate": 4.25,
             "faceValue": 100, "marketProfile": "UST", "datedDate": "2025-11-15" },
   "settlementDate": null,
-  "tradeDate": null,
-  "input": { "type": "cleanPrice", "value": 99.53125 },
-  "include": ["cashFlows"]
+  "tradeDate": null
 }
 ```
 
-- Coupon and yields in **percent** on the wire; prices per 100 face, decimals only.
-- `input.type`: `yield`, `cleanPrice` or `dirtyPrice`. `tradeDate` is used only when `settlementDate` is absent; both is a 400.
+| Endpoint | Adds to the base | Rules |
+|---|---|---|
+| `price` | `"yield": 4.31`, optional `"include": ["cashFlows"]` | `yield` required |
+| `yield` | `"cleanPrice": 99.53125` **or** `"dirtyPrice": ...`, optional `"include": ["cashFlows"]` | exactly one price; both or neither is a 400 |
+| `accrued-interest` | nothing | |
+
+- Coupon and yields in **percent** on the wire; prices per 100 face, decimals only (no 32nds).
+- `tradeDate` is used only when `settlementDate` is absent; both is a 400. Neither: trade date = today in the profile's time zone, settlement = T+1 business day (ADR 0004).
 - Decimals accepted as JSON numbers or strings.
-- Response: `settlement` (`date`, `source` explicit/defaulted, `tradeDate`, `rule`), clean/dirty price, accrued and days, yield and convention, Macaulay/modified duration, convexity, DV01, solver diagnostics, warnings, optional cash flows.
+- All responses carry `settlement` (`date`, `source` explicit/fromTradeDate/defaulted, `tradeDate`, `rule`).
+- `price` and `yield` return the same analytics response: clean/dirty price, accrued and days, yield and convention, Macaulay/modified duration, convexity, DV01, warnings, optional cash flows; `yield` also returns solver diagnostics.
+- `accrued-interest` returns accrued per 100 face, accrued days and day-count id, previous and next coupon dates, coupon amount, warnings. No solver, no risk.
 
 Errors (RFC 9457 ProblemDetails): 400 `invalid-request`; 401 `unauthorized` (with `WWW-Authenticate: Bearer`); 403 `forbidden`; 404 `unknown-market-profile`; 422 `settlement-out-of-range`, `calendar-coverage-exceeded`, `solver-did-not-converge`, `input-out-of-range`. While the demo is off, API Gateway returns 503 without CORS headers; the front end should show "API unavailable (it may be switched off)".
 

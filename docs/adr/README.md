@@ -5,7 +5,7 @@ Number them sequentially (`NNNN-short-title.md`). To change a decision, add a ne
 
 | ADR | Title | Status | Date |
 |---|---|---|---|
-| [0001](0001-dotnet-10-rest-api.md) | .NET 10 REST API as the platform and first interface | Accepted | 2026-12-23 |
+| [0001](0001-dotnet-10-rest-api.md) | .NET 10 REST API as the platform and first interface | Accepted; endpoint shape superseded in part by 0011 | 2026-12-23 |
 | [0002](0002-own-core-quantlib-test-oracle.md) | Own analytics core, QuantLib as test oracle via offline JSON fixtures | Accepted | 2026-12-23 |
 | [0003](0003-exact-decimal-numeric-policy.md) | `decimal` throughout, with custom decimal math | Accepted | 2026-12-23 |
 | [0004](0004-settlement-date-defaulting.md) | Optional settlement date, defaulted from the clock at the API edge | Accepted | 2026-12-23 |
@@ -15,5 +15,6 @@ Number them sequentially (`NNNN-short-title.md`). To change a decision, add a ne
 | [0008](0008-container-hosting-on-fargate.md) | Container hosting on ECS Fargate behind the HTTP API (VPC link + Cloud Map) | Accepted (confirmed by user); superseded in part by 0009 (desired counts, alarms, retention, patching) and 0010 (health probe, ECR/CI push, benchmarks, metrics) | 2026-12-23 |
 | [0009](0009-prototype-scope-and-operations.md) | Prototype scope and operations: one demo environment in eu-west-2, switched on and off by hand | Accepted (confirmed by user); superseded in part by 0010 (auto-off decided, local deploy, JWT question closed) | 2026-12-23 |
 | [0010](0010-demo-simplicity-front-end-first-and-local-deploy.md) | Demo simplicity: nightly auto-off, front end as first caller, deploy from a workstation | Accepted (confirmed by user) | 2026-12-23 |
+| [0011](0011-separate-price-yield-accrued-endpoints.md) | Separate `price`, `yield` and `accrued-interest` endpoints | Accepted (confirmed by user) | 2026-12-23 |
 
 Overview: [../architecture.md](../architecture.md)
