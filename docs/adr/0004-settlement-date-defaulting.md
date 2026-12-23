@@ -1,11 +1,12 @@
 # 0004. Optional settlement date, defaulted from the clock at the API edge
 
-- Status: Accepted (settlement date optional and defaulted from the clock). **Proposed, awaiting user confirmation:** "today" means trade date, with settlement = trade date + market settlement lag.
+- Status: Accepted
 - Date: 2026-12-23
+- Confirmed by the user on 2026-12-23: a missing settlement date means trade date = today (in the market's time zone, `America/New_York` for US markets) and settlement = trade date + 1 business day (T+1) for US markets (Option B).
 
 ## Context
 
-The user decided that callers may pass a settlement date, and if they do not, "today" is used. Settlement date drives accrued interest, the fraction of the current coupon period, and therefore dirty price and yield; a one-day difference changes the answer.
+The user decided that callers may pass a settlement date, and if they do not, "today" is used (later refined by the user to "today plus one business day", that is, today is the trade date). Settlement date drives accrued interest, the fraction of the current coupon period, and therefore dirty price and yield; a one-day difference changes the answer.
 
 Three sharp edges:
 
@@ -43,5 +44,5 @@ Clock sources considered: `DateTime.Now` in code (untestable, banned in the core
 - Identical requests can return different results on different days when `settlementDate` is omitted. The echoed settlement block makes every response reproducible: resend with that date to get the same numbers. Responses with a defaulted date must not be cached across days.
 - Defaulting depends on the calendar covering today plus the lag; if it does not, the request fails with 422 `calendar-coverage-exceeded` (ADR 0005) rather than silently guessing.
 - Tests must cover: New York evening when UTC has rolled over, Friday trade settling Monday, a trade before a holiday, today being a Saturday, and DST transition days.
-- If the user prefers Option A (literal today), the change is confined to `SettlementDateResolver` in the API and this ADR's status; the core is unaffected.
+- The lag is data: UST and US corporates use `SettlementLagBusinessDays = 1`; other markets set their own lag in their profile without code changes.
 - Not decided: an intraday cut-off (for example, after the market close, treat the trade date as the next business day). Not needed for an analytical tool; add to the profile later if wanted.

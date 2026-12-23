@@ -8,7 +8,9 @@ Number them sequentially (`NNNN-short-title.md`). To change a decision, add a ne
 | [0001](0001-dotnet-10-rest-api.md) | .NET 10 REST API as the platform and first interface | Accepted | 2026-12-23 |
 | [0002](0002-own-core-quantlib-test-oracle.md) | Own analytics core, QuantLib as test oracle via offline JSON fixtures | Accepted | 2026-12-23 |
 | [0003](0003-exact-decimal-numeric-policy.md) | `decimal` throughout, with custom decimal math | Accepted | 2026-12-23 |
-| [0004](0004-settlement-date-defaulting.md) | Optional settlement date, defaulted from the clock at the API edge | Accepted (defaulting); T+lag interpretation proposed | 2026-12-23 |
+| [0004](0004-settlement-date-defaulting.md) | Optional settlement date, defaulted from the clock at the API edge | Accepted | 2026-12-23 |
 | [0005](0005-hand-maintained-holiday-calendars.md) | Hand-maintained holiday calendars behind an interface | Accepted | 2026-12-23 |
+| [0006](0006-aws-deployment.md) | AWS deployment: Lambda behind API Gateway HTTP API, provisioned with CDK in C# | Accepted | 2026-12-23 |
+| [0007](0007-jwt-authentication.md) | JWT bearer authentication with Amazon Cognito as the token issuer | Accepted | 2026-12-23 |
 
 Overview: [../architecture.md](../architecture.md)

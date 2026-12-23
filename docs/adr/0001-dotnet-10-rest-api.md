@@ -35,4 +35,4 @@ Option A.
 - QuantLib is not natively available in .NET; how golden values are produced is settled in [ADR 0002](0002-own-core-quantlib-test-oracle.md).
 - A CLI is no longer the first interface; it can be added later as a thin `BondCalc.Cli` project referencing `BondCalc.Core` and `BondCalc.ReferenceData`.
 - The API is stateless (bond terms are passed per request), so it scales horizontally without coordination if that is ever needed.
-- Open: hosting and access control (local only vs deployed) are not decided; they do not affect the code structure.
+- Hosting and access control were decided later: AWS deployment in [ADR 0006](0006-aws-deployment.md), JWT authentication in [ADR 0007](0007-jwt-authentication.md). Neither changes the code structure above.
