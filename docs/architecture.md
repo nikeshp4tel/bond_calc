@@ -3,6 +3,8 @@
 Status: living document. Last updated 2026-12-23.
 Decisions are recorded in [`docs/adr/`](adr/README.md); this page is the current picture.
 
+**Current focus (user):** the API only. The front end (React or Vue) comes later and is out of scope for now.
+
 **Guiding principle (user, ADR 0010):** keep things simple for now. This is a demo, not an enterprise solution yet, but it may become one. So build only what correctness and the agreed decisions need, and keep the seams that let it grow later (section 9).
 
 ## 1. Decisions at a glance
@@ -16,12 +18,12 @@ Decisions are recorded in [`docs/adr/`](adr/README.md); this page is the current
 | Holiday calendars | Hand-maintained JSON with declared coverage, behind `ICalendarProvider` | [0005](adr/0005-hand-maintained-holiday-calendars.md) |
 | Authentication | JWT access tokens from a Cognito user pool, validated in the app; scope `bond-calc/calculate`. **Kept for the demo** | [0007](adr/0007-jwt-authentication.md), [0010](adr/0010-demo-simplicity-front-end-first-and-local-deploy.md) |
 | Hosting | .NET container on ECS Fargate (arm64) behind API Gateway HTTP API via VPC link + Cloud Map; no ALB, no NAT | [0008](adr/0008-container-hosting-on-fargate.md) |
-| Operations | One `BondCalc-Demo` stack in **eu-west-2**; switched **on manually**, **off automatically at 22:00 Europe/London** (and manually any time) | [0009](adr/0009-prototype-scope-and-operations.md), [0010](adr/0010-demo-simplicity-front-end-first-and-local-deploy.md) |
+| Operations | One `BondCalc-Demo` stack in **eu-west-2**; switched **on manually**, **off automatically at 19:00 Europe/London** (and manually any time) | [0009](adr/0009-prototype-scope-and-operations.md), [0010](adr/0010-demo-simplicity-front-end-first-and-local-deploy.md) |
 | Callers | **Front-end app first** (Cognito login, auth code + PKCE; CORS in the app). Scripts later (client credentials, deferred) | [0010](adr/0010-demo-simplicity-front-end-first-and-local-deploy.md) |
 | Deployment | `cdk deploy` from the user's computer; CDK builds the arm64 image locally; no CI pipeline | [0010](adr/0010-demo-simplicity-front-end-first-and-local-deploy.md) |
 | Price format | Decimal prices only; UST 32nds out of scope for now | this page |
 
-**Working assumptions (not yet confirmed):** fixed-coupon bullets and zero-coupon bonds first; US Treasuries and US corporates first (other markets are added as configuration); accuracy 1e-6 per 100 face against QuantLib and published Treasury examples; bond terms are passed in each request, no persistence, no market-data feeds; no availability promise (503 while off, 1-2 minutes to switch on); every request finishes well within the HTTP API's 30 s timeout.
+**Working assumptions (confirmed by the user 2026-12-23):** fixed-coupon bullets and zero-coupon bonds first; US Treasuries and US corporates first (other markets are added as configuration); accuracy 1e-6 per 100 face against QuantLib and published Treasury examples; bond terms are passed in each request, no persistence, no market-data feeds; no availability promise (503 while off, 1-2 minutes to switch on); every request finishes well within the HTTP API's 30 s timeout.
 
 ## 2. Components
 
@@ -224,7 +226,7 @@ flowchart LR
         subgraph VPC[VPC - public subnets, no NAT]
             Link[VPC link] --> Map[Cloud Map SRV] --> Task[Fargate task arm64<br/>0.25 vCPU / 0.5 GB, desired 0 or 1<br/>SG: 8080 from VPC link only]
         end
-        Sched[EventBridge Scheduler<br/>22:00 Europe/London<br/>ecs:UpdateService desired 0]
+        Sched[EventBridge Scheduler<br/>19:00 Europe/London<br/>ecs:UpdateService desired 0]
         Logs[CloudWatch logs, 7 days]
     end
 
@@ -254,14 +256,14 @@ aws ecs update-service --region eu-west-2 --cluster bond-calc-demo --service bon
 aws ecs update-service --region eu-west-2 --cluster bond-calc-demo --service bond-calc-api --desired-count 0   # off
 ```
 
-The schedule switches the service off at 22:00 UK time every night (context `autoOffCron` / `autoOffTimeZone`; empty cron disables). A `cdk deploy` sets the count from `apiRunning` (default on). URL and Cognito ids survive on/off; `cdk destroy` is for final teardown only.
+The schedule switches the service off at 19:00 UK time every night (context `autoOffCron` / `autoOffTimeZone`; empty cron disables). A `cdk deploy` sets the count from `apiRunning` (default on). URL and Cognito ids survive on/off; `cdk destroy` is for final teardown only.
 
 **Seams for growth:** `IBondPricer` (callables/OAS, QuantLib or `double` pricer); `ICalendarProvider` / `IMarketProfileProvider` (database or feed); `ICurveProvider` (spreads, future); price formatting in DTO mapping (32nds); `ApiCompute` construct (ALB, Lambda, more tasks); stack class (more environments); Cognito clients in CDK (script callers). The full **"Deferred until enterprise use"** list is in [ADR 0010](adr/0010-demo-simplicity-front-end-first-and-local-deploy.md#deferred-until-enterprise-use).
 
 ## 10. Open questions
 
-1. **Front-end hosting and origin:** where will the front end be hosted (S3 + CloudFront, Amplify Hosting, elsewhere), and what is its origin? Until then only `http://localhost:5173` is allowed (adjust to the front-end tooling's dev port).
-2. **Auto-off time:** is 22:00 Europe/London right?
-3. **Working assumptions** in section 1 (instruments, markets, accuracy bar) still need confirming.
+1. **Front-end hosting and origin:** deferred with the front end itself (React or Vue, later). Until then only `http://localhost:5173` is allowed.
+
+Resolved 2026-12-23: auto-off time is 19:00 Europe/London; the working assumptions in section 1 are confirmed.
 
 Implementation checks (not user decisions): the `aspnet:10.0-noble-chiseled-extra` arm64 tag; the Scheduler universal-target input shape and CDK construct names; the Cognito feature plan for managed login; Fargate arm64, VPC link + Cloud Map and prices in eu-west-2.

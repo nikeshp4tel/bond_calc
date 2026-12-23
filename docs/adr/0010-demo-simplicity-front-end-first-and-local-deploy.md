@@ -1,6 +1,6 @@
 # 0010. Demo simplicity: nightly auto-off, front end as first caller, deploy from a workstation
 
-- Status: Accepted. **Confirmed by the user** on 2026-12-23
+- Status: Accepted. **Confirmed by the user** on 2026-12-23. Updated 2026-12-23: auto-off time changed by the user from 22:00 to 19:00 Europe/London; front end (React or Vue) deferred, API is the current focus.
 - Date: 2026-12-23
 - Supersedes in part:
   - [ADR 0006](0006-aws-deployment.md): CI deployment via OIDC (`cdk diff` on PRs, deploy on merge); SSM Parameter Store as a config source (CDK-set environment variables only for now); EMF metrics.
@@ -54,13 +54,13 @@ ADR 0007 validation rules, scope `bond-calc/calculate` and the fallback policy a
 
 ### 2. Nightly auto-off: EventBridge Scheduler (Option A), no application code
 
-- **Schedule:** `cron(0 22 * * ? *)` in time zone **`Europe/London`** (22:00 UK time all year), flexible time window off.
+- **Schedule:** `cron(0 19 * * ? *)` in time zone **`Europe/London`** (19:00 UK time all year), flexible time window off.
 - **Target:** universal target `arn:aws:scheduler:::aws-sdk:ecs:updateService` with input
   `{"Cluster": "bond-calc-demo", "Service": "bond-calc-api", "DesiredCount": 0}`.
 - **Role:** a scheduler execution role trusted by `scheduler.amazonaws.com`, allowed `ecs:UpdateService` on that one service ARN.
-- **Configurable** through CDK context in `cdk.json`: `autoOffCron` (default `cron(0 22 * * ? *)`; empty string disables the schedule) and `autoOffTimeZone` (default `Europe/London`).
+- **Configurable** through CDK context in `cdk.json`: `autoOffCron` (default `cron(0 19 * * ? *)`; empty string disables the schedule) and `autoOffTimeZone` (default `Europe/London`).
 - Defined in the `BondCalc-Demo` stack with the CDK Scheduler L2 constructs (`Schedule` plus a `Universal` target) or the L1 `CfnSchedule`; either is a few lines. Verify the construct names in the CDK version used.
-- It only ever switches **off**, so it never conflicts with manual use. Switching on stays manual (`aws ecs update-service ... --desired-count 1`). A `cdk deploy` late in the evening switches the service on (the `apiRunning` flag, ADR 0009) and it is switched off again at the next 22:00.
+- It only ever switches **off**, so it never conflicts with manual use. Switching on stays manual (`aws ecs update-service ... --desired-count 1`). A `cdk deploy` late in the evening switches the service on (the `apiRunning` flag, ADR 0009) and it is switched off again at the next 19:00.
 
 ### 3. Front end as the first caller
 
@@ -131,7 +131,7 @@ One list so nothing is lost; each item is additive and fits an existing seam.
 ## Consequences
 
 - Fewer projects (no `BondCalc.HealthProbe`, no `BondCalc.Benchmarks`) and fewer AWS resources (no ECR stack, no SSM parameters, no access-log group).
-- A forgotten demo costs at most one evening: the service is off by 22:00 UK time every night.
+- A forgotten demo costs at most one evening: the service is off by 19:00 UK time every night.
 - The front end can be built against the committed OpenAPI document and a localhost origin before its hosting is decided; adding the deployed origin is a `cdk.json` change and a deploy.
 - Deploys depend on the user's machine (tools installed, Docker running, AWS profile valid) and on the user running tests first; there is no independent record of what was deployed beyond CloudFormation history.
 - Without a container health check, a hung process stays in service until switched off and on again; acceptable for a demo.

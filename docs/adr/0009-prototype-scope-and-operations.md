@@ -2,7 +2,7 @@
 
 - Status: Accepted. **Confirmed by the user** on 2026-12-23 (prototype/demo scope, manual on/off, default region eu-west-2, minimal security hardening for the demo)
 - Date: 2026-12-23
-- Superseded in part by [0010](0010-demo-simplicity-front-end-first-and-local-deploy.md): the nightly auto-off is **decided** (EventBridge Scheduler, 22:00 Europe/London, configurable); the CI pipeline outline is replaced by `cdk deploy` from the user's computer; the open question "JWT for the demo" is closed (JWT kept); HTTP API access logs and EMF metrics are deferred. Manual on/off, one environment, eu-west-2 and the deferred-hardening list stay.
+- Superseded in part by [0010](0010-demo-simplicity-front-end-first-and-local-deploy.md): the nightly auto-off is **decided** (EventBridge Scheduler, 19:00 Europe/London, configurable); the CI pipeline outline is replaced by `cdk deploy` from the user's computer; the open question "JWT for the demo" is closed (JWT kept); HTTP API access logs and EMF metrics are deferred. Manual on/off, one environment, eu-west-2 and the deferred-hardening list stay.
 - Supersedes in part:
   - [ADR 0006](0006-aws-deployment.md): the **`dev` + `prod` environments** decision (replaced by one `demo` environment), the **log retention** values (dev 14 / prod 90 days), and the **prod alarms**; the open "AWS region" item is settled here.
   - [ADR 0008](0008-container-hosting-on-fargate.md): the per-environment **desired counts** (dev 1, prod min 1 / max 2) and the **always-on** assumption (replaced by manual on/off), the **dev scheduled-scaling** option, the **ECS running-task-count alarm**, the **log retention** values, and the **automated patching cadence** (relaxed for the demo). Inspector enhanced scanning is decided against.
@@ -81,7 +81,7 @@ aws ecs describe-services --region eu-west-2 --cluster bond-calc-demo --services
 
 **Behaviour while off:** API Gateway still answers, but with no registered Cloud Map instance it returns **503** for every route. Callers see "service unavailable", not a timeout. Cognito still issues tokens.
 
-**Optional safety net (recommended, cheap):** an **EventBridge Scheduler** schedule (time zone `Europe/London`, for example daily at 22:00) calling `ecs:UpdateService` with `desiredCount = 0`, so a forgotten demo does not run all month. It only ever switches off, never on, so it does not conflict with manual use. Cost is effectively nil at one invocation a day (verify the free tier).
+**Optional safety net (recommended, cheap):** an **EventBridge Scheduler** schedule (time zone `Europe/London`, for example daily at 19:00) calling `ecs:UpdateService` with `desiredCount = 0`, so a forgotten demo does not run all month. It only ever switches off, never on, so it does not conflict with manual use. Cost is effectively nil at one invocation a day (verify the free tier).
 
 **Running cost:** about USD 0.40-0.55 per day while on (the USD 11-15/month always-on estimate of 0008, pro rata, slightly higher in eu-west-2); about USD 1/month while off. Approximate, unverified.
 
