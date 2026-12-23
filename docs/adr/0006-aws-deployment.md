@@ -2,6 +2,7 @@
 
 - Status: **Superseded in part by [0008](0008-container-hosting-on-fargate.md) (hosting) and [0009](0009-prototype-scope-and-operations.md) (environments, log retention, alarms)**. Originally Accepted, with the Lambda hosting model confirmed by the user on 2026-12-23; the user later changed the hosting decision to a .NET container on ECS Fargate (ADR 0008, confirmed).
 - Date: 2026-12-23
+- Also superseded in part by [0010](0010-demo-simplicity-front-end-first-and-local-deploy.md): CI deployment via OIDC (now `cdk deploy` from the user's computer), SSM Parameter Store (now CDK-set environment variables only) and EMF metrics (deferred).
 
 > **What is still in force from this ADR:** CDK in C# (`infra/BondCalc.Infra`); separate `dev` and `prod` stacks with separate Cognito user pools; CI deploys via OIDC with `cdk diff` / manual prod approval; SSM Parameter Store for non-secret configuration and no Secrets Manager; CloudWatch for logs (with retention), EMF metrics and alarms to SNS; calendars and market profiles embedded in the deployable; API Gateway HTTP API as the front door with stage throttling; the fail-fast time-zone startup check.
 >

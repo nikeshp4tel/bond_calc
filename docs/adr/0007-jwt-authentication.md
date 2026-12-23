@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-23
 - Updated 2026-12-23: hosting-specific references changed from Lambda to ECS Fargate (ADR 0008). The authentication decision itself is unchanged.
+- Superseded in part by [0010](0010-demo-simplicity-front-end-first-and-local-deploy.md) (confirmed by the user): JWT is **kept** for the demo. The user-login client (authorization code + PKCE, managed login) is created **now** for the front end; the client-credentials client is **deferred** until scripts call the API; one user pool (one environment, ADR 0009); the protected `GET /health` readiness endpoint is removed, so `/health/live` (and CORS preflight) are the only unauthenticated requests.
 
 ## Context
 

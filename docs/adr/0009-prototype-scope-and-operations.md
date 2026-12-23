@@ -2,6 +2,7 @@
 
 - Status: Accepted. **Confirmed by the user** on 2026-12-23 (prototype/demo scope, manual on/off, default region eu-west-2, minimal security hardening for the demo)
 - Date: 2026-12-23
+- Superseded in part by [0010](0010-demo-simplicity-front-end-first-and-local-deploy.md): the nightly auto-off is **decided** (EventBridge Scheduler, 22:00 Europe/London, configurable); the CI pipeline outline is replaced by `cdk deploy` from the user's computer; the open question "JWT for the demo" is closed (JWT kept); HTTP API access logs and EMF metrics are deferred. Manual on/off, one environment, eu-west-2 and the deferred-hardening list stay.
 - Supersedes in part:
   - [ADR 0006](0006-aws-deployment.md): the **`dev` + `prod` environments** decision (replaced by one `demo` environment), the **log retention** values (dev 14 / prod 90 days), and the **prod alarms**; the open "AWS region" item is settled here.
   - [ADR 0008](0008-container-hosting-on-fargate.md): the per-environment **desired counts** (dev 1, prod min 1 / max 2) and the **always-on** assumption (replaced by manual on/off), the **dev scheduled-scaling** option, the **ECS running-task-count alarm**, the **log retention** values, and the **automated patching cadence** (relaxed for the demo). Inspector enhanced scanning is decided against.
