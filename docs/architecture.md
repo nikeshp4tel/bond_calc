@@ -108,17 +108,23 @@ public sealed record BondTerms(
     string MarketProfileId, DateOnly? DatedDate = null,
     DateOnly? FirstCouponDate = null, DateOnly? PenultimateCouponDate = null);
 
-public interface IDayCounter
+public interface IDayCounter                      // ids: ACT/ACT-ICMA, 30/360-US, ACT/360, ACT/365F
 {
     string Id { get; }
     int DayCount(DateOnly start, DateOnly end);
-    decimal YearFraction(DateOnly start, DateOnly end, DateOnly refPeriodStart, DateOnly refPeriodEnd);
+    // Fraction of one regular coupon accrued from start to end within the period; ACT/ACT ICMA
+    // splits odd periods across period.NotionalDates. accrued = regular coupon x fraction.
+    decimal AccrualFraction(DateOnly start, DateOnly end, CouponPeriod period, int frequency);
 }
+
+public sealed record CouponPeriod(DateOnly AccrualStart, DateOnly AccrualEnd, DateOnly PaymentDate,
+    IReadOnlyList<DateOnly> NotionalDates);  // unadjusted accrual dates; notional regular dates around odd periods
 
 public interface IBusinessCalendar
 {
     string Id { get; }
     DateRange Coverage { get; }                  // throws CalendarCoverageException outside it
+    bool IsWeekend(DateOnly date);               // no coverage needed: payment-date fallback (ADR 0005)
     bool IsBusinessDay(DateOnly date);
     DateOnly Adjust(DateOnly date, BusinessDayConvention convention);
     DateOnly AddBusinessDays(DateOnly date, int days);
