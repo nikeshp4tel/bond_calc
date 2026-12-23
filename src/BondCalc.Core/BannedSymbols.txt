@@ -1,0 +1,12 @@
+P:System.DateTime.Now;Core is pure: pass dates in explicitly (ADR 0004)
+P:System.DateTime.Today;Core is pure: pass dates in explicitly (ADR 0004)
+P:System.DateTime.UtcNow;Core is pure: pass dates in explicitly (ADR 0004)
+P:System.DateTimeOffset.Now;Core is pure: pass dates in explicitly (ADR 0004)
+P:System.DateTimeOffset.UtcNow;Core is pure: pass dates in explicitly (ADR 0004)
+P:System.TimeProvider.System;Core is pure: the clock belongs to the API edge (ADR 0004)
+T:System.IO.File;Core is pure: no file I/O
+T:System.IO.FileInfo;Core is pure: no file I/O
+T:System.IO.Directory;Core is pure: no file I/O
+T:System.IO.FileStream;Core is pure: no file I/O
+T:System.Net.Http.HttpClient;Core is pure: no network I/O
+T:System.Console;Core is pure: no logging or console output

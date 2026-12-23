@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>BondCalc.ReferenceData</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BondCalc.Core\BondCalc.Core.csproj" />
+  </ItemGroup>
+</Project>

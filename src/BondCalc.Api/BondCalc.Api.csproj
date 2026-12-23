@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>BondCalc.Api</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BondCalc.Core\BondCalc.Core.csproj" />
+    <ProjectReference Include="..\BondCalc.ReferenceData\BondCalc.ReferenceData.csproj" />
+  </ItemGroup>
+</Project>

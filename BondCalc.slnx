@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BondCalc.Api/BondCalc.Api.csproj" />
+    <Project Path="src/BondCalc.Core/BondCalc.Core.csproj" />
+    <Project Path="src/BondCalc.ReferenceData/BondCalc.ReferenceData.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BondCalc.Core.Tests/BondCalc.Core.Tests.csproj" />
+  </Folder>
+</Solution>
